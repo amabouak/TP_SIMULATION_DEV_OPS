@@ -1,0 +1,121 @@
+version: '3.8'
+
+services:
+  # Application Laravel
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: laravel_app
+    restart: unless-stopped
+    working_dir: /var/www
+    volumes:
+      - .:/var/www
+      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf
+    networks:
+      - devops_network
+    depends_on:
+      - mysql
+      - redis
+    environment:
+      SERVICE_NAME: app
+      SERVICE_TAGS: dev
+
+  # Serveur web Nginx
+  webserver:
+    image: nginx:alpine
+    container_name: nginx_server
+    restart: unless-stopped
+    tty: true
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - .:/var/www
+      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf
+    networks:
+      - devops_network
+    depends_on:
+      - app
+
+  # Base de données MySQL 8.0
+  mysql:
+    image: mysql:8.0
+    container_name: mysql_server
+    restart: unless-stopped
+    tty: true
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_DATABASE: devops_demo
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_USER: devops_user
+      MYSQL_PASSWORD: devops_password
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./docker/mysql/my.cnf:/etc/mysql/my.cnf
+    networks:
+      - devops_network
+
+  # Redis pour le cache
+  redis:
+    image: redis:alpine
+    container_name: redis_server
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    networks:
+      - devops_network
+
+  # Interface d'administration de base de données
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin
+    container_name: phpmyadmin
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+      PMA_USER: root
+      PMA_PASSWORD: rootpassword
+    networks:
+      - devops_network
+    depends_on:
+      - mysql
+
+  # Composer pour les dépendances PHP
+  composer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: composer
+    volumes:
+      - .:/var/www
+    working_dir: /var/www
+    command: composer install
+    networks:
+      - devops_network
+    depends_on:
+      - app
+
+  # NPM pour les assets front-end
+  npm:
+    image: node:20-alpine
+    container_name: npm
+    volumes:
+      - .:/var/www
+    working_dir: /var/www
+    command: npm install && npm run build
+    networks:
+      - devops_network
+    depends_on:
+      - app
+
+networks:
+  devops_network:
+    driver: bridge
+
+volumes:
+  mysql_data:
+    driver: local
